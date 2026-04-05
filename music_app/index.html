@@ -667,7 +667,8 @@
             toggleFullPlayer(true);
         }
 
-        function playTrackFromQueue(queueIdx) {
+        // 1. 引数に autoPlay (デフォルトはfalse) を追加
+        function playTrackFromQueue(queueIdx, autoPlay = false) {
             if (queueIdx < 0 || queueIdx >= playQueue.length) return;
             
             const trackId = playQueue[queueIdx];
@@ -684,7 +685,7 @@
 
             currentQueueIdx = queueIdx;
             currentTrack = track;
-            currentIdx = tracks.findIndex(t => t.id === track.id); // 全体リスト用インデックス
+            currentIdx = tracks.findIndex(t => t.id === track.id); 
 
             audio.src = track.src;
             
@@ -710,9 +711,15 @@
 
             updateFavoriteUI(track.id); 
             resetLoopState(); 
-            audio.play().catch(e => console.warn(e)); 
+            
+            // 【変更点】autoPlayが true の場合のみ再生し、それ以外は停止状態（待機）にする
+            if (autoPlay) {
+                audio.play().catch(e => console.warn(e)); 
+            } else {
+                audio.pause();
+            }
+            
             updatePlayButtonIcons();
-
             updateMediaSession();
 
             // キュー画面が開いている場合は更新
@@ -723,6 +730,46 @@
             
             // 歌詞データを読み込む
             loadLyrics(track.id, track.lrc);
+        }
+
+        // リストから曲を選択したときは自動再生しない（第2引数をfalseにする）
+        function playContextTrack(trackId, contextIds) {
+            if (!contextIds || contextIds.length === 0) return;
+            playQueue = [...contextIds];
+            const qIdx = playQueue.indexOf(trackId);
+            playTrackFromQueue(qIdx !== -1 ? qIdx : 0, false);
+            toggleFullPlayer(true);
+        }
+
+        // 2. 戻る・進む関数にも autoPlay 引数を追加
+        function forcePrevTrack(autoPlay = false) { 
+            if (currentQueueIdx === -1) return; 
+            playTrackFromQueue((currentQueueIdx - 1 + playQueue.length) % playQueue.length, autoPlay); 
+        }
+        function forceNextTrack(autoPlay = false) { 
+            if (currentQueueIdx === -1) return; 
+            playTrackFromQueue((currentQueueIdx + 1) % playQueue.length, autoPlay); 
+        }
+
+        // 3. 曲が終了した時の処理
+        audio.onended = () => { 
+            // 【変更点】自然に曲が終わった場合も自動再生させないため、引数なし（デフォルトfalse）で呼ぶ
+            if (!isLooping) {
+                forceNextTrack(); 
+            } else if (loopStartTime === null || loopFinishTime === null) { 
+                audio.currentTime = 0; 
+                audio.play(); 
+            } 
+        };
+
+        // 4. 再生/一時停止ボタンの処理
+        function handlePlayPause() { 
+            if (currentQueueIdx === -1) { 
+                // 【変更点】何も選択されていない初回に再生ボタンを押した時のみ、true を渡して再生させる
+                playTrackFromQueue(0, true); 
+                return; 
+            } 
+            if (audio.paused) audio.play(); else audio.pause(); 
         }
 
         // ====== 歌詞（LRC）パーサーと同期ロジック ======
